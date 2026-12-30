@@ -21,7 +21,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text);
          font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 16px; }
   h1 { font-size: 20px; margin: 0; font-weight: 650; }
   h2 { font-size: 14px; margin: 0 0 2px; font-weight: 650; }
@@ -45,7 +45,7 @@
   .seg button[aria-pressed="true"] { color: var(--text); font-weight: 650; background: color-mix(in srgb, var(--text) 8%, transparent); }
   .tablewrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
-  th { text-align: start; color: var(--text2); font-weight: 600; font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+  th { text-align: start; color: var(--text2); font-weight: 600; font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--axis); }
   td { padding: 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; white-space: nowrap; }
   td.n, th.n { text-align: end; font-variant-numeric: tabular-nums; }
   tr.off td { color: var(--muted); }
@@ -58,7 +58,10 @@
   .pill { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--border); color: var(--text2); margin-inline-end: 4px; }
   .pill.limit { color: var(--text); border-color: var(--warning); }
   .pill.block { color: #fff; background: var(--critical); border-color: var(--critical); }
-  .btns { display: flex; gap: 6px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  td:last-child { width: 220px; }
+  td:first-child { max-width: 200px; white-space: normal; overflow-wrap: anywhere; }
+  .stats-off .live-stat { display: none; }
   .btn { font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); background: var(--surface);
          border: 1px solid var(--axis); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
   .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, var(--surface)); }
@@ -111,9 +114,9 @@
     <div class="tablewrap"><table>
       <thead><tr>
         <th>Device</th>
-        <th>Activity now</th>
+        <th class="live-stat">Activity now</th>
         <th class="n">Download now</th>
-        <th class="n">Upload now</th>
+        <th class="n live-stat">Upload now</th>
         <th class="n" id="hDown">Downloaded today</th>
         <th class="n hide-sm" id="hUsed">Uploaded today</th>
         <th class="n hide-sm" id="hActive">Active today</th>
@@ -123,9 +126,9 @@
       <tbody id="rows"><tr><td colspan="9" class="sub">Loading…</td></tr></tbody>
     </table></div>
     <div class="notes">
-      <p><b>Download:</b> how it is measured depends on where the device is connected. <b>The computer running Tower Monitor</b> is measured exactly. For devices on the <b>TP-Link Wi-Fi</b>, the router counts the <i>packets</i> it sends to each one, not the bytes, so the speed is an estimate (marked ≈) that assumes full-size packets and is capped so the total never exceeds the whole-house download. Devices on the <b>Archer Wi-Fi or a cable</b> have no per-device download counter (–); their download is part of the “not split per device” figure on the whole-house tile. <b>Upload</b> comes from the TP-Link's traffic statistics and is exact for every device.</p>
+      <p><b>Download:</b> how it is measured depends on where the device is connected. <b>The computer running Tower Monitor</b> is measured exactly. For devices on the <b>TP-Link Wi-Fi</b>, the router counts the <i>packets</i> it sends to each one, not the bytes, so the speed is an estimate (marked ≈) that assumes full-size packets and is capped so the total never exceeds the whole-house download. Devices on the <b>Archer Wi-Fi or a cable</b> have no per-device download counter (–); their download is part of the “not split per device” figure on the whole-house tile. <b>Upload</b> comes from the TP-Link's traffic statistics when enabled.</p>
       <p><b>Activity now</b> is packets sent per second. A device that downloads heavily also sends many small reply packets, so this column finds busy devices on the Archer too.</p>
-      <p><b>Limit</b> sets a maximum speed for one device on the TP-Link (Bandwidth Control). This router enforces only the <i>upload</i> maximum, so the download is held down indirectly by a low upload cap; the download figure is a target, approximately kept. <b>Block</b> stops one device from reaching the internet (Access Control); it stays connected to the Wi-Fi. Both can be undone here, and nothing on the router changes until you press a button.</p>
+      <p><b>Limit</b> sets a maximum speed for one device on the TP-Link (Bandwidth Control). On the WR841HP v3 you can set download and upload separately. Older firmware uses an upload cap to approximate a download limit. <b>Block</b> stops one device from reaching the internet (Access Control); it stays connected to the Wi-Fi. Both can be undone here, and nothing on the router changes until you press a button.</p>
     </div>
   </section>
 
@@ -203,6 +206,10 @@ window.I18N = (() => {
       "Upload, Mbit/s": "الرفع، Mbit/s",
       "The device is also given a fixed address on the TP-Link, so the limit stays on it.": "يُمنح الجهاز أيضًا عنوانًا ثابتًا في TP-Link، كي يبقى الحدّ مطبّقًا عليه.",
       "Cancel": "إلغاء",
+      "Change limit": "تغيير الحدّ",
+      "Set one or both limits. Leave a field blank for no limit in that direction. Enabling Bandwidth Control can activate other saved rules.": "حدّد سرعة التنزيل أو الرفع أو كليهما. اترك الحقل فارغًا لعدم تقييد ذلك الاتجاه. قد يؤدي تفعيل التحكم بعرض النطاق إلى تفعيل قواعد أخرى محفوظة.",
+      "Enter at least one limit from 0.001 to 100 Mbit/s.": "أدخل حدًا واحدًا على الأقل بين 0.001 و100 ميغابت في الثانية.",
+      "Traffic Statistics is off. You can still set limits.": "إحصاءات حركة البيانات معطّلة. لا يزال بإمكانك تحديد السرعة.",
       "Apply limit": "تطبيق الحدّ",
       "Name this device": "تسمية هذا الجهاز",
       "Name": "الاسم",
@@ -271,6 +278,7 @@ window.I18N = (() => {
         "لا يستطيع جهاز التوجيه هذا تحديد التنزيل مباشرة. لإبقاء التنزيل قرب {d} Mbit/s، يُحدّ الرفع عند {c} kbit/s (\u200f0.05 Mbit/s هو أدنى حدّ ما زال يعمل). النتيجة تقريبية: سيكون إرسال الصور والفيديو بطيئًا، والمكالمات الصوتية والمرئية تتأثر أقل.",
       "{n} is now limited to about {d} Mbit/s down (upload capped at {u} kbit/s, which is what holds the download).": "صار {n} محدودًا بنحو {d} Mbit/s للتنزيل (الرفع محدود عند {u} kbit/s، وهذا ما يكبح التنزيل).",
       "{n} had no limit.": "لم يكن على {n} أي حدّ.",
+      "Saved speed limits for {n}.": "حُفظت حدود السرعة للجهاز {n}.",
       "Limit removed from {n}.": "أُزيل الحدّ عن {n}.",
       "{n} is blocked from the internet.": "حُظر {n} من الإنترنت.",
       "{n} can use the internet again.": "يمكن لـ {n} استخدام الإنترنت مجددًا.",
@@ -287,16 +295,14 @@ window.I18N = (() => {
     },
     blocks: {
       "Everything connected through the TP-Link router · Tower Monitor": 'كل ما يتصل عبر جهاز التوجيه TP-Link · <a href="/">مراقب الأبراج</a>',
-      "Download: how it is measured depends on where the device is connected. The computer running Tower Monitor is measured exactly. For devices on the TP-Link Wi-Fi, the router counts the packets it sends to each one, not the bytes, so the speed is an estimate (marked ≈) that assumes full-size packets and is capped so the total never exceeds the whole-house download. Devices on the Archer Wi-Fi or a cable have no per-device download counter (–); their download is part of the “not split per device” figure on the whole-house tile. Upload comes from the TP-Link's traffic statistics and is exact for every device.":
-        "<b>التنزيل:</b> طريقة قياسه تعتمد على مكان اتصال الجهاز. <b>الحاسوب الذي يشغّل مراقب الأبراج</b> يُقاس بدقة. أما الأجهزة على <b>Wi-Fi الخاصة بـ TP-Link</b> فيحسب جهاز التوجيه <i>الحزم</i> المرسلة إلى كل منها لا البايتات، لذا فالسرعة تقديرية (مُعلَّمة بـ ≈) تفترض حزمًا كاملة الحجم، ومحدودة بحيث لا يتجاوز المجموع تنزيل المنزل كله. الأجهزة على <b>Wi-Fi الخاصة بـ Archer أو المتصلة بكابل</b> ليس لها عدّاد تنزيل خاص (–)، وتنزيلها جزء من رقم «غير موزّعة على الأجهزة» في بطاقة المنزل كله. <b>الرفع</b> مأخوذ من إحصاءات الحركة في TP-Link وهو دقيق لكل جهاز.",
+      "Download: how it is measured depends on where the device is connected. The computer running Tower Monitor is measured exactly. For devices on the TP-Link Wi-Fi, the router counts the packets it sends to each one, not the bytes, so the speed is an estimate (marked ≈) that assumes full-size packets and is capped so the total never exceeds the whole-house download. Devices on the Archer Wi-Fi or a cable have no per-device download counter (–); their download is part of the “not split per device” figure on the whole-house tile. Upload comes from the TP-Link's traffic statistics when enabled.":
+        "<b>التنزيل:</b> طريقة قياسه تعتمد على مكان اتصال الجهاز. <b>الحاسوب الذي يشغّل مراقب الأبراج</b> يُقاس بدقة. أما الأجهزة على <b>Wi-Fi الخاصة بـ TP-Link</b> فيحسب جهاز التوجيه <i>الحزم</i> المرسلة إلى كل منها لا البايتات، لذا فالسرعة تقديرية (مُعلَّمة بـ ≈) تفترض حزمًا كاملة الحجم، ومحدودة بحيث لا يتجاوز المجموع تنزيل المنزل كله. الأجهزة على <b>Wi-Fi الخاصة بـ Archer أو المتصلة بكابل</b> ليس لها عدّاد تنزيل خاص (–)، وتنزيلها جزء من رقم «غير موزّعة على الأجهزة» في بطاقة المنزل كله. <b>الرفع</b> مأخوذ من إحصاءات الحركة في TP-Link عند تفعيلها.",
       "This Mac: live speeds and download totals come from the Mac’s interface counters and include local network traffic. Download totals show bytes accumulated during the selected period. TP-Link Wi-Fi: downloads are estimated from packets (≈). Archer Wi-Fi and wired devices: per-device downloads are unavailable (–). Upload totals and other devices’ upload rates come from the TP-Link’s traffic statistics.":
         "<b>هذا الـ Mac:</b> السرعات المباشرة ومجاميع التنزيل مأخوذة من عدّادات واجهة الـ Mac وتشمل حركة الشبكة المحلية. تُظهر مجاميع التنزيل البايتات المتراكمة خلال الفترة المختارة. <b>Wi-Fi الخاصة بـ TP-Link:</b> التنزيل مقدَّر من الحزم (≈). <b>Wi-Fi الخاصة بـ Archer والأجهزة السلكية:</b> لا يتوفر تنزيل لكل جهاز (–). مجاميع الرفع وسرعات رفع الأجهزة الأخرى مأخوذة من إحصاءات الحركة في TP-Link.",
       "Activity now is packets sent per second. A device that downloads heavily also sends many small reply packets, so this column finds busy devices on the Archer too.":
         "<b>النشاط الآن</b> هو عدد الحزم المرسلة في الثانية. الجهاز الذي ينزّل بكثافة يرسل أيضًا حزم ردّ صغيرة كثيرة، لذا يكشف هذا العمود الأجهزة النشطة على Archer أيضًا.",
-      "Limit sets a maximum speed for one device on the TP-Link (Bandwidth Control). This router enforces only the upload maximum, so the download is held down indirectly by a low upload cap; the download figure is a target, approximately kept. Block stops one device from reaching the internet (Access Control); it stays connected to the Wi-Fi. Both can be undone here, and nothing on the router changes until you press a button.":
-        "<b>التحديد</b> يضع سرعة قصوى لجهاز واحد في TP-Link (التحكم بعرض النطاق). هذا الجهاز يطبّق حدّ <i>الرفع</i> فقط، لذا يُكبح التنزيل بشكل غير مباشر عبر حدّ رفع منخفض؛ ورقم التنزيل هدف يُحافَظ عليه تقريبًا. <b>الحظر</b> يمنع جهازًا واحدًا من الوصول إلى الإنترنت (التحكم بالوصول) مع بقائه متصلًا بشبكة Wi-Fi. يمكن التراجع عن كليهما من هنا، ولا يتغيّر شيء في جهاز التوجيه حتى تضغط زرًا.",
-      "Limit sets a maximum speed for one device on the TP-Link (Bandwidth Control). This router enforces only the upload maximum (tested 2026-11-18), so the download is held down indirectly by a low upload cap; the download figure is a target, approximately kept. Block stops one device from reaching the internet (Access Control); it stays connected to the Wi-Fi. Both can be undone here, and nothing on the router changes until you press a button.":
-        "<b>التحديد</b> يضع سرعة قصوى لجهاز واحد في TP-Link (التحكم بعرض النطاق). هذا الجهاز يطبّق حدّ <i>الرفع</i> فقط (اختُبر في 2026-11-18)، لذا يُكبح التنزيل بشكل غير مباشر عبر حدّ رفع منخفض؛ ورقم التنزيل هدف يُحافَظ عليه تقريبًا. <b>الحظر</b> يمنع جهازًا واحدًا من الوصول إلى الإنترنت (التحكم بالوصول) مع بقائه متصلًا بشبكة Wi-Fi. يمكن التراجع عن كليهما من هنا، ولا يتغيّر شيء في جهاز التوجيه حتى تضغط زرًا.",
+      "Limit sets a maximum speed for one device on the TP-Link (Bandwidth Control). On the WR841HP v3 you can set download and upload separately. Older firmware uses an upload cap to approximate a download limit. Block stops one device from reaching the internet (Access Control); it stays connected to the Wi-Fi. Both can be undone here, and nothing on the router changes until you press a button.":
+        "<b>التحديد</b> يضع سرعة قصوى لجهاز واحد في TP-Link (التحكم بعرض النطاق). يمكنك ضبط التنزيل والرفع بشكل مستقل على WR841HP v3. يستخدم الإصدار الأقدم حدّ الرفع لتقييد التنزيل بشكل تقريبي. <b>الحظر</b> يمنع جهازًا واحدًا من الوصول إلى الإنترنت (التحكم بالوصول) مع بقائه متصلًا بشبكة Wi-Fi. يمكن التراجع عن كليهما من هنا، ولا يتغيّر شيء في جهاز التوجيه حتى تضغط زرًا.",
     },
     extra: [
       [/(\d[\d.]*) packets\/s\b/g, "$1 حزمة/ث"],
@@ -533,8 +539,13 @@ function render() {
   $("tDownNote").textContent = link.down_mbps == null ? "measured on the D-Link's mobile link" :
     "≈ " + fmtRate(Math.max(0, link.down_mbps * 1e6 - known)) + " not split per device (Archer Wi-Fi, cables)";
   $("tLoss").textContent = link.ping_loss == null ? "" : "test packets lost (last 2 min): " + link.ping_loss + "%";
+  const statsOff = DATA.independent_limits && DATA.stats_on === false;
+  $("rows").closest("table").classList.toggle("stats-off", !!statsOff);
   const busy = online.slice().sort((a, b) => b.pps - a.pps)[0];
-  if (busy && busy.pps >= 3) {
+  if (statsOff) {
+    $("tBusy").textContent = "–";
+    $("tBusyNote").textContent = "Traffic Statistics is off. You can still set limits.";
+  } else if (busy && busy.pps >= 3) {
     $("tBusy").textContent = busy.name;
     $("tBusyNote").textContent = level(busy.pps)[0] + (busy.kind ? " · " + busy.kind : "");
   } else { $("tBusy").textContent = "Nobody"; $("tBusyNote").textContent = "all devices are idle"; }
@@ -553,20 +564,21 @@ function render() {
     const u = usage(d.mac);
     const where = [d.kind, d.wifi, d.ip].filter(Boolean).join(" · ");
     const status = (d.blocked ? '<span class="pill block">Blocked</span>' : "") +
-      (d.limit ? `<span class="pill limit" title="maximum download / upload">Limit ${+(d.limit.down / 1000).toFixed(2)} / ${+(d.limit.up / 1000).toFixed(2)} Mbit/s</span>` : "") +
+      (d.limit ? `<span class="pill limit" title="maximum download / upload">Limit ${d.limit.down / 1000 || "∞"} / ${d.limit.up / 1000 || "∞"} Mbit/s</span>` : "") +
       (!d.blocked && !d.limit ? '<span class="sub">–</span>' : "");
     const isAP = d.kind === "Wi-Fi access point";
     const btns = isAP ? '<span class="sub">network equipment</span>' :
+      (d.limit && DATA.independent_limits ? `<button class="btn" data-a="limit" data-m="${d.mac}">Change limit</button>` : "") +
       (d.limit ? `<button class="btn" data-a="unlimit" data-m="${d.mac}">Remove limit</button>` : `<button class="btn" data-a="limit" data-m="${d.mac}">Limit…</button>`) +
       (d.blocked ? `<button class="btn" data-a="unblock" data-m="${d.mac}">Unblock</button>` : `<button class="btn danger" data-a="block" data-m="${d.mac}">Block</button>`);
     return `<tr class="${d.online ? "" : "off"}">
       <td><span class="name">${esc(d.name)}</span><button class="icon" title="Rename" aria-label="Rename" data-a="rename" data-m="${d.mac}">✎</button>
           <div class="meta">${esc(where)}${d.online ? "" : " · offline"}</div></td>
-      <td><div class="act" title="${(d.pps || 0).toFixed(0)} packets/s now, ${(d.pps_5m || 0).toFixed(0)} average over 5 min">
+      <td class="live-stat"><div class="act" title="${(d.pps || 0).toFixed(0)} packets/s now, ${(d.pps_5m || 0).toFixed(0)} average over 5 min">
           <div class="track" style="--fill:${col}"><div class="fill" style="width:${Math.min(100, 100 * (d.pps || 0) / maxPps)}%"></div></div>
           <span class="lvl">${lv}</span></div></td>
       <td class="n" title="${esc(downTitle(d))}">${downCell(d)}</td>
-      <td class="n">${fmtRate(d.up_bps)}</td>
+      <td class="n live-stat">${fmtRate(d.up_bps)}</td>
       <td class="n" title="${u.downEst ? "estimate: the TP-Link counts this device's download in packets" : ""}">${u.down == null ? '<span class="sub">–</span>' : (u.downEst ? "≈ " : "") + fmtBytes(u.down)}</td>
       <td class="n hide-sm">${fmtBytes(u.up)}</td>
       <td class="n hide-sm">${fmtDur(u.act)}</td>
@@ -619,7 +631,14 @@ document.addEventListener("click", e => {
     if (a === "limit") {
       $("limTitle").textContent = "Limit speed: " + d.name;
       $("limText").textContent = "The most this device may use. The others share what is left.";
-      $("limDown").value = 1; $("limUp").value = 0.5; limHow();
+      const direct = DATA.independent_limits;
+      $("limDown").min = direct ? "0.001" : "0.1";
+      $("limUp").min = direct ? "0.001" : "0.05";
+      $("limDown").step = direct ? "0.001" : "0.1";
+      $("limUp").step = direct ? "0.001" : "0.05";
+      $("limDown").value = direct ? (d.limit?.down / 1000 || "") : 1;
+      $("limUp").value = direct ? (d.limit?.up / 1000 || "") : 0.5;
+      limHow();
       $("dlgLimit").showModal();
     } else if (a === "rename") {
       $("nmText").textContent = (d.reported_name ? "The device calls itself “" + d.reported_name + "”. " : "") + "MAC " + d.mac + ", IP " + d.ip + ". Leave empty to use the device's own name.";
@@ -641,14 +660,19 @@ document.addEventListener("click", e => {
 });
 [[0.5, 0.25], [1, 0.5], [2, 1], [3, 1]].forEach(([dn, up]) => {
   const b = document.createElement("button"); b.className = "btn"; b.type = "button";
-  b.textContent = dn + " Mbit/s"; b.onclick = () => { $("limDown").value = dn; $("limUp").value = up; limHow(); };
+  b.textContent = dn + " Mbit/s";
+  b.onclick = () => { $("limDown").value = dn; if (!DATA.independent_limits) $("limUp").value = up; limHow(); };
   $("presets").appendChild(b);
 });
-// The TP-Link ignores the download maximum; only the upload maximum works. A low upload cap
+// The older firmware ignores the download maximum; only the upload maximum works. A low upload cap
 // holds the download down (measured: 100 kbit/s up -> ~1.4 Mbit/s down, 50 -> ~0.3-0.45).
 // Same formula as upload_cap_for() in devices.py.
 const upCap = (dnK, upK) => Math.max(50, Math.min(upK, Math.round(dnK / 12)));
 function limHow() {
+  if (DATA.independent_limits) {
+    $("limHow").textContent = "Set one or both limits. Leave a field blank for no limit in that direction. Enabling Bandwidth Control can activate other saved rules.";
+    return;
+  }
   const dn = parseFloat($("limDown").value), up = parseFloat($("limUp").value);
   if (!(dn > 0 && up > 0)) { $("limHow").textContent = ""; return; }
   const cap = upCap(dn * 1000, up * 1000);
@@ -658,6 +682,17 @@ function limHow() {
 }
 $("limDown").addEventListener("input", limHow); $("limUp").addEventListener("input", limHow);
 $("limGo").onclick = () => {
+  if (DATA.independent_limits) {
+    const down = $("limDown"), up = $("limUp");
+    if ((!down.value && !up.value) || !down.checkValidity() || !up.checkValidity()) {
+      alert("Enter at least one limit from 0.001 to 100 Mbit/s.");
+      return;
+    }
+    $("dlgLimit").close();
+    post({action: "limit", mac: current.mac, down_kbps: Math.round(Number(down.value) * 1000),
+      up_kbps: Math.round(Number(up.value) * 1000)});
+    return;
+  }
   const dn = parseFloat($("limDown").value), up = parseFloat($("limUp").value);
   if (!(dn >= 0.1 && dn <= 100 && up >= 0.05 && up <= 100)) { alert("Enter download 0.1–100 and upload 0.05–100 Mbit/s."); return; }
   // send the upload cap the router really gets, so the page and the router agree

@@ -35,7 +35,7 @@ It runs on your own computer (Windows or macOS), talks to your routers over your
 | Computer | macOS 11 or newer, or Windows 10/11, on the same network as the router |
 | Python | Only without the Mac or Windows app: 3.8 or newer from [python.org](https://www.python.org/downloads/) |
 | Router | D-Link DWR-921 (SSH is switched on for you during setup) |
-| Devices page (optional) | TP-Link router with the older blue web interface (tested on TL-WR841HP, firmware 3.15.2). An Archer C20 access point is supported optionally for its Wi-Fi list. |
+| Devices page (optional) | TP-Link TL-WR841HP with firmware 3.15.2 or WR841HP v3 with 3.16.9 Build 160612 Rel.63618n. An Archer C20 access point is supported optionally for its Wi-Fi list. |
 
 > Tested with one DWR-921 (firmware 4.0.2) and a BM806C modem. Other firmware or modems may answer differently. If a reading stays empty, please open an issue and include what the page shows.
 
@@ -132,7 +132,10 @@ Don't run two copies at the same time against the same router: they garble each 
 ## Limits and blocks on the TP-Link
 
 - **Block** adds an Access Control rule named `blk-<device>` on the TP-Link. The device stays on Wi-Fi but can't reach the internet.
-- **Limit** gives the device a fixed address and a Bandwidth Control rule. On the tested TP-Link firmware, the router **ignores the download limit** and only enforces the upload limit. Tower Monitor therefore sets a low *upload* cap, which slows downloads indirectly. The download speed you choose is a target, kept only roughly. Video calls and games are affected less.
+- **Limit** reserves the device's current IP address and adds a Bandwidth Control rule. **Remove limit** removes the rule and keeps the reservation.
+- **WR841HP v3** is detected automatically. Enter download, upload or both in Mbit/s. Leave one field empty to send the router's default maximum of zero for that direction. For example, enter 2 for download and 0.5 for upload to set 2,000 and 500 kbit/s. Choose **Change limit** to edit an existing rule.
+- The first limit enables Bandwidth Control if it is off. On v3 this sets the total WAN bandwidth to 100 Mbit/s each way and can activate other stored rules. If control is already on, its WAN settings stay in place. Limits apply to traffic routed through the WAN port. In bridge mode, configure limits on the upstream router.
+- **Older firmware 3.15.2** ignores the download maximum. Tower Monitor keeps the existing upload cap workaround to slow downloads indirectly. The download speed is approximate.
 - Phones and tablets that use a **private (random) Wi-Fi address** look like a new device after reconnecting, so a limit or block stops applying to them. On that device, set the Wi-Fi network's private address to **Off** or **Fixed**.
 
 ## Your data stays on your computer

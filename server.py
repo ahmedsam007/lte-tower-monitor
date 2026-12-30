@@ -1184,7 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
         down = up = None
         if kind == "limit":
             down, up = int(body["down_kbps"]), int(body["up_kbps"])
-            if not (64 <= down <= 100000 and 50 <= up <= 100000):
+            if not devices.valid_limits(down, up, devices.POLLER and devices.POLLER.tp.v3):
                 raise ValueError("out of range")
         if DRY_RUN:
             return self._send(409, "text/plain; charset=utf-8", b"Dry run: the TP-Link is not changed.")

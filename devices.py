@@ -25,15 +25,16 @@ What it can change (only when the user presses a button on the page):
 Optional: the Archer C20 access point (192.168.1.103) for its Wi-Fi client list.
 """
 import base64
+import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
 import subprocess
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 import activity
 
@@ -52,6 +53,7 @@ BLOCK_PREFIX = "blk-"   # name of the TP-Link host entry and rule this page crea
 # link delivers, so it never slows the house as a whole; only the per-device maximums apply.
 TOTAL_DOWN_KBPS = 20000
 TOTAL_UP_KBPS = 10000
+V3_MAX_KBPS = 100000
 
 # The TP-Link (fw 3.15.2) stores the download maximum of a rule but does NOT enforce it
 # (measured 2026-11-18: a 1000 kbit/s download rule on a test computer still let 3-6 Mbit/s through,
@@ -62,6 +64,12 @@ TOTAL_UP_KBPS = 10000
 # never below 50. Approximate: calls and other UDP streams are less affected.
 MIN_UP_CAP_KBPS = 50
 DOWN_PER_UP = 12
+
+
+def valid_limits(down, up, independent):
+    if independent:
+        return 0 <= down <= V3_MAX_KBPS and 0 <= up <= V3_MAX_KBPS and down + up > 0
+    return 64 <= down <= 100000 and 50 <= up <= 100000
 
 
 def upload_cap_for(down_kbps, up_kbps):
@@ -98,24 +106,69 @@ def guess_kind(name):
 
 # ------------------------------------------------------------------- TP-Link
 class TPLink:
-    """The TL-WR841HP's old web interface: HTTP Basic login, pages under /userRpm/,
-    data in JavaScript arrays, settings changed with GET requests."""
+    """WR841HP Basic auth and v3 cookie login. Serialize the router's HTTP requests."""
 
     def __init__(self, host, user, password):
         self.host = host
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-        self.lock = threading.Lock()   # its web server handles one request at a time
+        digest = hashlib.md5(password.encode()).hexdigest()
+        token = base64.b64encode(f"{user}:{digest}".encode()).decode()
+        self.cookie = "Authorization=Basic%20" + urllib.parse.quote(token, safe="+/")
+        self.v3 = None
+        self.session = None
+        self.lock = threading.Lock()
+
+    def _request(self, path, referer=None):
+        headers = {}
+        if referer:
+            headers["Referer"] = f"http://{self.host}{referer}"
+            if self.v3:
+                headers["Cookie"] = self.cookie
+            else:
+                headers["Authorization"] = self.auth
+        # Always use the configured host, including after the login redirect.
+        conn = http.client.HTTPConnection(self.host, timeout=12)
+        try:
+            conn.request("GET", path, headers=headers)
+            response = conn.getresponse()
+            return response.status, response.read().decode("latin1")
+        finally:
+            conn.close()
+
+    def _login(self):
+        status, body = self._request("/userRpm/LoginRpm.htm?Save=Save", "/")
+        token = re.search(r"/([A-Za-z0-9]+)/userRpm/Index\.htm", body)
+        if status != 200 or not token:
+            raise RuntimeError("TP-Link login rejected")
+        return f"/{token[1]}/userRpm/"
 
     def get(self, page, params=None):
-        url = f"http://{self.host}/userRpm/{page}"
         if params:
-            url += "?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, headers={
-            "Authorization": self.auth,
-            "Referer": f"http://{self.host}/userRpm/MenuRpm.htm"})
+            page += "?" + urllib.parse.urlencode(params)
         with self.lock:
-            with urllib.request.urlopen(req, timeout=12) as r:
-                return r.read().decode("latin1")
+            if self.v3 is None:
+                status, body = self._request("/")
+                if status == 401:
+                    self.v3 = False
+                elif (status == 200 and "TL-WR841HP" in body and "/userRpm/LoginRpm.htm" in body
+                      and self.arrays(body).get("httpAutErrorArray", [])[1:2] == [1]):
+                    self.v3 = True
+                else:
+                    raise RuntimeError("Unsupported TP-Link login page")
+            for attempt in range(2):
+                if self.v3 and not self.session:
+                    self.session = self._login()
+                base = self.session or "/userRpm/"
+                status, body = self._request(base + page, base + "MenuRpm.htm")
+                if status == 401 or (self.v3 and ("httpAutErrorArray" in body or "Authorization=;path=/" in body)):
+                    self.session = None
+                    # Only retry an expired session on reads.
+                    if self.v3 and not attempt and set(params or {}) <= {"Page", "Num_per_page", "Goto_page"}:
+                        continue
+                    raise RuntimeError("TP-Link login rejected")
+                if status != 200:
+                    raise RuntimeError(f"TP-Link returned HTTP {status}")
+                return body
 
     @staticmethod
     def arrays(html):
@@ -144,6 +197,35 @@ class TPLink:
             rx = lst[i + 2] if w > 2 else None
             out[norm_mac(lst[i])] = rx if isinstance(rx, int) else None
         return out
+
+    def add_missing_stations(self, clients, wifi):
+        """On v3 the DHCP list can be empty after saving a reservation.
+        Use the ARP table only for associated stations that lack a lease.
+        Never replace a DHCP address or attach it to a second device.
+        """
+        missing = set(wifi) - {c["mac"] for c in clients}
+        if not self.v3 or not missing:
+            return
+        taken = {c["ip"] for c in clients}
+        a = self.arrays(self.get("LanArpBindingListRpm.htm"))
+        rows = a.get("arpClientListDyn", [])
+        params = a.get("arpClientDyn", [])
+        if len(params) < 2 or params[1] < 3:
+            return
+        count, width = params[:2]
+        for i in range(0, min(count, len(rows) // width) * width, width):
+            mac, ip = norm_mac(rows[i + 1]), rows[i + 2]
+            if mac not in missing or ip in taken:
+                continue
+            try:
+                addr = ipaddress.IPv4Address(ip)
+            except ValueError:
+                continue
+            if addr.is_unspecified or addr.is_multicast or addr.is_loopback or addr.is_reserved:
+                continue
+            clients.append({"name": "", "mac": mac, "ip": ip, "lease": ""})
+            missing.remove(mac)
+            taken.add(ip)
 
     def statistics(self):
         """(enabled, rows). Row: ip, mac, total packets sent, total bytes sent."""
@@ -194,21 +276,24 @@ class TPLink:
 
     def qos(self):
         """(enabled, {ip: {"id", "down", "up", "enabled"}}). Speeds in kbit/s."""
-        cfg = self.arrays(self.get("QoSCfgRpm.htm")).get("QoSCfgPara", [0])
+        cfg = self.arrays(self.get("QoSCfgRpm.htm")).get("QoSCfgPara")
+        if not cfg:
+            raise RuntimeError("Bandwidth Control is unavailable in this mode")
 
         def parse(a, n):
-            para, lst = a.get("QoSRuleListParam", [n, 1, 0, 8]), a.get("QoSRuleListArray", [])
+            para, lst = a["QoSRuleListParam"], a["QoSRuleListArray"]
             count, w = para[2], para[3] or 8
             rows = []
             for i in range(count):
                 r = lst[i * w:(i + 1) * w]
                 ips = re.findall(r"\d+\.\d+\.\d+\.\d+", str(r[1]))
-                if ips:
-                    rows.append({"ip": ips[0], "id": r[0], "range": str(r[1]), "up": r[3],
-                                 "down": r[5], "enabled": bool(r[7]), "page": n})
+                # Keep ranges for pagination, but never edit them as device rules.
+                ip = ips[0] if len(set(ips)) == 1 else None
+                rows.append({"ip": ip, "id": r[0], "range": str(r[1]), "up": r[3],
+                             "down": r[5], "enabled": bool(r[7]), "page": n})
             return para[0], rows
         rows, _ = self.all_pages("QoSRuleListRpm.htm", parse)
-        return cfg[0] == 1, {r["ip"]: r for r in rows}
+        return cfg[0] == 1, {r["ip"]: r for r in rows if r["ip"]}
 
     def access_control(self):
         """(enabled, deny_mode, hosts, rules) for Access Control."""
@@ -236,15 +321,20 @@ class TPLink:
                                       "SelIndex": 0, "Page": 1, "Save": "Save"})
 
     def enable_qos(self):
-        self.get("QoSCfgRpm.htm", {"QoSCtrl": 1, "userWanType": 0, "up_bandWidth": TOTAL_UP_KBPS,
-                                   "down_bandWidth": TOTAL_DOWN_KBPS, "Save": "Save"})
+        self.get("QoSCfgRpm.htm", {"QoSCtrl": 1, "userWanType": 0,
+                                   "up_bandWidth": V3_MAX_KBPS if self.v3 else TOTAL_UP_KBPS,
+                                   "down_bandWidth": V3_MAX_KBPS if self.v3 else TOTAL_DOWN_KBPS,
+                                   "Save": "Save"})
 
-    def add_qos_rule(self, ip, down_kbps, up_kbps):
-        self.get("QoSRuleListRpm.htm", {
+    def add_qos_rule(self, ip, down_kbps, up_kbps, edit=None):
+        params = {
             "enable": "true", "start_ip_addr": ip, "end_ip_addr": ip, "start_port": "", "end_port": "",
-            "protocol": 0, "mode": 0, "min_up_band_width": 0, "max_up_band_width": up_kbps,
+            "protocol": 0, "min_up_band_width": 0, "max_up_band_width": up_kbps,
             "min_down_band_width": 0, "max_down_band_width": down_kbps,
-            "curEditId": 0, "Page": 1, "Save": "Save"})
+            "curEditId": edit["id"] if edit else 0, "Page": edit["page"] if edit else 1, "Save": "Save"}
+        if not self.v3:
+            params["mode"] = 0
+        self.get("QoSRuleListRpm.htm", params)
 
     def delete_qos_rule(self, rule):
         self.get("QoSRuleListRpm.htm", {"Del": rule["id"], "Page": rule["page"]})
@@ -437,7 +527,7 @@ class Poller:
         with LOCK:
             RULES.update(qos=qos, blocked=blocked, reserved=reserved, t=time.time(),
                          hosts=hosts, rules=rules)
-            STATE.update(qos_on=qos_on, ac_on=ac_on, ac_deny_mode=deny_mode)
+            STATE.update(independent_limits=self.tp.v3, qos_on=qos_on, ac_on=ac_on, ac_deny_mode=deny_mode)
 
     def read_archer(self):
         """Wi-Fi clients of the Archer C20. Its login is encrypted; it is optional,
@@ -506,6 +596,7 @@ class Poller:
         now = time.time()
         clients = self.tp.dhcp_clients()
         wifi = self.tp.wifi_stations()
+        self.tp.add_missing_stations(clients, wifi)
         stats_on, stats = self.tp.statistics()
         local = local_counters()
         house = None
@@ -527,6 +618,10 @@ class Poller:
                 if c["mac"]:
                     devs[c["mac"]] = {"mac": c["mac"], "ip": c["ip"], "reported_name": c["name"],
                                       "lease": c["lease"]}
+            # Keep known names during a temporary loss of DHCP leases.
+            for mac, device in devs.items():
+                if not device["reported_name"]:
+                    device["reported_name"] = STATE["devices"].get(mac, {}).get("reported_name", "")
             by_ip = {d["ip"]: m for m, d in devs.items()}
             for s in stats:
                 if not s["mac"] or s["mac"] == "00-00-00-00-00-00":   # the router did not learn it yet
@@ -587,7 +682,7 @@ class Poller:
                 _save(USAGE_PATH, USAGE)
                 self.last_save = now
 
-        if not stats_on:
+        if not stats_on and not self.tp.v3:
             # Statistics are switched off (for example after a TP-Link reset); they are needed
             # for the usage figures and turning them on does not affect anyone's connection.
             self.tp.enable_statistics()
@@ -628,6 +723,7 @@ def snapshot():
                       key=lambda d: (-d.get("online", False), -d.get("pps_5m", 0), d.get("name", "").lower()))
         history = {d: {m: dict(v) for m, v in u.items()} for d, u in USAGE.items()}
         return {"devices": devs, "error": STATE["error"], "updated": STATE["updated"],
+                "independent_limits": STATE.get("independent_limits", False),
                 "stats_on": STATE["stats_on"], "qos_on": STATE["qos_on"], "ac_on": STATE["ac_on"],
                 "archer": {k: v for k, v in (STATE.get("archer") or {}).items() if k != "macs"} or None,
                 "action": dict(ACTION), "usage_days": history, "names": dict(NAMES),
@@ -651,6 +747,8 @@ def _ensure_reserved(tp, mac, ip):
     if ip in res.values():
         raise RuntimeError(f"{ip} is reserved for another device")
     tp.add_reservation(mac, ip)
+    if tp.reservations().get(mac) != ip:
+        raise RuntimeError("the TP-Link did not save the reservation")
     log_action(f"reserved {ip} for {mac}")
 
 
@@ -660,20 +758,30 @@ def do_limit(mac, down_kbps, up_kbps):
     ip = d.get("ip")
     if not ip:
         raise RuntimeError("device not found")
-    _ensure_reserved(tp, mac, ip)
-    asked_up = up_kbps
-    up_kbps = upload_cap_for(down_kbps, up_kbps)
     qos_on, rules = tp.qos()
-    if ip in rules:
+    asked_up = up_kbps
+    if not valid_limits(down_kbps, up_kbps, tp.v3):
+        raise ValueError("out of range")
+    if not tp.v3:
+        up_kbps = upload_cap_for(down_kbps, up_kbps)
+    _ensure_reserved(tp, mac, ip)
+    if ip in rules and not tp.v3:
         tp.delete_qos_rule(rules[ip])
-    tp.add_qos_rule(ip, down_kbps, up_kbps)
+    tp.add_qos_rule(ip, down_kbps, up_kbps, edit=rules.get(ip) if tp.v3 else None)
     if not qos_on:
+        if tp.v3:
+            saved = tp.qos()[1].get(ip)
+            if not saved or not saved["enabled"] or (saved["down"], saved["up"]) != (down_kbps, up_kbps):
+                raise RuntimeError("the TP-Link did not keep the limit")
         tp.enable_qos()
-        log_action(f"Bandwidth Control switched on (total {TOTAL_DOWN_KBPS}/{TOTAL_UP_KBPS} kbit/s)")
+        log_action("Bandwidth Control switched on")
     qos_on, rules = tp.qos()
     r = rules.get(ip)
     if not (qos_on and r and r["enabled"] and int(r["down"]) == down_kbps and int(r["up"]) == up_kbps):
         raise RuntimeError(f"the TP-Link did not keep the limit (read back: {r}, control on: {qos_on})")
+    if tp.v3:
+        log_action(f"limit {mac} {ip}: download {down_kbps}, upload {up_kbps} kbit/s")
+        return f"Saved speed limits for {d.get('name')}."
     log_action(f"limit {d.get('name')} {mac} {ip}: download {down_kbps} kbit/s (held by upload cap), "
                f"upload {up_kbps} kbit/s (asked {asked_up})")
     return (f"{d.get('name')} is now limited to about {down_kbps/1000:g} Mbit/s down "
